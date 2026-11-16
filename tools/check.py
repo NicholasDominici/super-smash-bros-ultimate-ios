@@ -44,6 +44,7 @@ def main():
             ('aspect', ['dm/host/tests/t_present_aspect.c']),
             ('touch-controls', ['dm/host/tests/t_touch_controls.c']),
             ('display-geometry', ['dm/host/tests/t_display_geometry.c']),
+            ('split-layout', ['dm/ios/tests/t_split_layout.c']),
         ]:
             binary = build / name
             run(common + sources + ['-o', binary])

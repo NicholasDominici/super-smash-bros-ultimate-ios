@@ -47,8 +47,10 @@ class SceneResizeTests(unittest.TestCase):
         fixture = fixture.replace('/* ROOT_LAYOUT */',body(frontend,'- (void)viewDidLayoutSubviews'))
         fixture = fixture.replace('/* ROOT_SAFE_AREA */',body(frontend,'- (void)viewSafeAreaInsetsDidChange'))
         fixture = fixture.replace('/* TOUCH_GEOMETRY_HOOK */',body(pad,'void dm_gamepad_geometry_changed(void)'))
-        fixture = fixture.replace('/* PUSH_GAME */',body(pad,'- (void)pushGame'))
-        self.assertIn('74 actual frontend adapter geometry transitions',self.run_fixture(fixture,'address,undefined,float-divide-by-zero'))
+        fixture = fixture.replace('/* PUSH_GAME */',body(pad,'- (CGRect)pictureArea')+'\n'+body(pad,'- (void)pushGame'))
+        output = self.run_fixture(fixture,'address,undefined,float-divide-by-zero')
+        self.assertIn('74 actual frontend adapter geometry transitions',output)
+        self.assertIn('20 half-folded Duo split and unfolded overlay frontend transitions',output)
 
     def test_actual_resize_epoch_preserves_native_retirement(self):
         source = (ROOT/'dm/gfx/nvn/nvn_framegen_queue.inc').read_text()
