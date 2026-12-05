@@ -178,6 +178,7 @@ static DmFPSOverlay *front_ios_fps_overlay(void);
     dm_display_geometry scene = dm_display_make(area.width, area.height,
                                                  self.view.window.screen.nativeScale, dm_smash_display_scene_aspect());
     if (!scene.valid) return;
+    self.view.backgroundColor = layout.separated ? [UIColor colorWithRed:0x14/255.0 green:0x17/255.0 blue:0x1E/255.0 alpha:1.0] : UIColor.blackColor;
     self.game.frame = CGRectMake(area.x + scene.picture.x, area.y + scene.picture.y, scene.picture.width, scene.picture.height);
     self.pad.frame = b;
     dm_gamepad_arrange(self.pad,layout);   // controls in the controls rectangle; a new arrangement releases held touches
