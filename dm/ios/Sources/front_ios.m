@@ -173,6 +173,8 @@ static DmFPSOverlay *front_ios_fps_overlay(void);
     dm_split_layout layout=dm_split_make(b.size.width,b.size.height,(dm_split_insets){safe.top,safe.left,safe.bottom,safe.right},duo,self.partiallyOpen,
         !CGRectIsNull(division),CGRectIsNull(division) ? (dm_display_rect){0,0,0,0} : (dm_display_rect){division.origin.x,division.origin.y,division.size.width,division.size.height});
     if (!layout.valid || !isfinite(b.origin.x) || !isfinite(b.origin.y)) return;
+    BOOL folded = (self.hingeStatus == 1) || (!layout.separated && dm_split_is_duo_cover_landscape(b.size.width, b.size.height));
+    layout = dm_split_apply_folded(layout, folded);
     // The game view covers the picture area: the whole view in the overlay, the upper area in the split. The renderer fits Smash's 16:9 picture
     // inside it (present_viewport), never stretched. The split's picture area is a landscape rectangle even in a portrait scene, so it is reported
     // with a landscape orientation, as the display geometry requires.
@@ -214,8 +216,8 @@ static DmFPSOverlay *front_ios_fps_overlay(void);
 UIViewController *front_ios_root(void) { return [DmRootVC new]; }
 static NSString *g_layout_log;
 static void front_ios_layout_log(dm_split_layout l, NSInteger hinge, BOOL partiallyOpen, NSString *regions, CGRect game) {   // one log line per distinct layout
-    NSString *line = [NSString stringWithFormat:@"%s, hinge %ld%s, divisions %@, picture area {{%g, %g}, {%g, %g}}, game %@, controls {{%g, %g}, {%g, %g}}",
-        l.separated ? "split" : "overlay", (long)hinge, partiallyOpen ? " (half open)" : "", regions ?: @"none",
+    NSString *line = [NSString stringWithFormat:@"%s, hinge %ld%s%s, divisions %@, picture area {{%g, %g}, {%g, %g}}, game %@, controls {{%g, %g}, {%g, %g}}",
+        l.separated ? "split" : "overlay", (long)hinge, partiallyOpen ? " (half open)" : "", l.folded ? " (folded)" : "", regions ?: @"none",
         l.picture.x, l.picture.y, l.picture.width, l.picture.height, NSStringFromCGRect(game), l.controls.x, l.controls.y, l.controls.width, l.controls.height];
     if ([line isEqualToString:g_layout_log]) return;
     g_layout_log = line; LOG("front end: layout %s", line.UTF8String);
