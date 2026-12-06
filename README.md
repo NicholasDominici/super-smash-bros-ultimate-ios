@@ -48,11 +48,15 @@ game, executable game modules, shaders, keys, saves or installable game IPA.
 - Optional background **iCloud saves**, using your own developer container.
 - **Save States**: minimal floating bottom-strip screenshot overlay over the live
   game (tap a screenshot to resume, tap `+` to save, press and hold to overwrite
-  or delete, or tap the game above to dismiss), backed by stop-the-world ARM64
+  or delete, or tap the game above to dismiss), with full gamepad navigation
+  (`ZL + ZR + Minus` toggles the strip while locking gameplay input, D-pad /
+  Left Stick focuses cards, `A` resumes or saves, hold `A` or press `X`/`Y` for
+  Overwrite/Delete, `B` dismisses), backed by stop-the-world ARM64
   thread/context capture, in-place LZ4-compressed guest memory restore, Metal
   render-target VRAM snapshots, and APFS `clonefile` save snapshots; accessible
-  from the in-game menu on iOS/iPadOS/Duo and `States → Save States…` (`⌘⇧L`)
-  on macOS (instant full-state resume operates within the running session).
+  from the in-game menu on iOS/iPadOS/Duo, `States → Save States…` (`⌘⇧L`) on
+  macOS, or `ZL + ZR + Minus` on any controller (instant full-state resume
+  operates within the running session).
 - An optional generated-frame presentation path; gameplay simulation stays at
   60 Hz. This is not native 120 FPS rendering and is off by default for Smash.
   See [frame-rate setup and the tap-to-hide FPS corner](docs/FRAME_RATE.md).

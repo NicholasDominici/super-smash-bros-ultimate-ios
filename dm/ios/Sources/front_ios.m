@@ -15,6 +15,7 @@
 #import "DmCloudSave.h"
 #import "DmFPSOverlay.h"
 #import "DmSaveStatesOverlay.h"
+#include "hle_savestate.h"
 #include "dm_display_geometry.h"
 #include "dm_split_layout.h"
 #include "smash_display.h"
@@ -27,6 +28,7 @@ static void front_ios_layout_log(dm_split_layout layout, NSInteger hinge, BOOL p
 void mtl_present_geometry_changed(void); // Nonblocking epoch reset; never drains GPU on UIKit.
 void front_ios_boot(void);
 int front_ios_boot_ok(void);
+void front_savestates_toggle(void);
 
 static CAMetalLayer *g_layer;
 static __weak UIView *g_scene_root;
@@ -133,6 +135,7 @@ static DmFPSOverlay *front_ios_fps_overlay(void);
     [self.view addSubview:self.pad];
     self.fps = front_ios_fps_overlay();   // above the pad, which hides while a controller is connected
     if (self.fps) [self.view addSubview:self.fps];
+    dm_ss_register_toggle_cb(front_savestates_toggle);
 }
 #if __has_include(<UIKit/UIHingeInteraction.h>)
 - (void)hingeChanged:(UIHinge *)hinge API_AVAILABLE(ios(27.1)) {
@@ -275,9 +278,8 @@ int front_text_input(const char *title, const char *sub, const char *guide, cons
     return 1;
 }
 
-// Save States (minimal floating screenshot strip)
-void front_savestates_open(void) {
-    if (![NSThread isMainThread]) { dispatch_async(dispatch_get_main_queue(), ^{ front_savestates_open(); }); return; }
+// Save States (minimal floating screenshot strip with gamepad navigation)
+static UIViewController *front_savestates_host_vc(void) {
     UIViewController *vc = g_root;
     if (!vc) {
         for (UIScene *s in UIApplication.sharedApplication.connectedScenes)
@@ -285,9 +287,23 @@ void front_savestates_open(void) {
                 for (UIWindow *w in ((UIWindowScene *)s).windows)
                     if (w.isKeyWindow) vc = w.rootViewController;
     }
+    return vc;
+}
+
+void front_savestates_open(void) {
+    if (![NSThread isMainThread]) { dispatch_async(dispatch_get_main_queue(), ^{ front_savestates_open(); }); return; }
+    UIViewController *vc = front_savestates_host_vc();
     if (!vc) return;
     NSString *title = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleDisplayName"] ?: @"Save States";
     dm_savestates_present_vc((__bridge void *)vc, title.UTF8String);
+}
+
+void front_savestates_toggle(void) {
+    if (![NSThread isMainThread]) { dispatch_async(dispatch_get_main_queue(), ^{ front_savestates_toggle(); }); return; }
+    UIViewController *vc = front_savestates_host_vc();
+    if (!vc) return;
+    NSString *title = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleDisplayName"] ?: @"Save States";
+    dm_savestates_toggle_vc((__bridge void *)vc, title.UTF8String);
 }
 
 // Save write failed (most likely the phone's storage is full): show a notice on the main thread without blocking the game. hle_fs.c calls this when a save transaction is refused or a mount has to fall back to read-only;

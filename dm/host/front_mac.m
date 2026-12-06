@@ -63,6 +63,7 @@ void front_run(void (*guest)(void)) {
         [appMenu addItemWithTitle:[NSString stringWithFormat:@"Quit %@", @DM_GAME_NAME] action:@selector(terminate:) keyEquivalent:@"q"];
         appItem.submenu = appMenu;
         g_ss_target = [DmSaveStatesMenuTarget new];
+        dm_ss_register_toggle_cb(ss_mac_toggle_from_pad);
         NSMenuItem *statesItem = [[NSMenuItem alloc] initWithTitle:@"States" action:nil keyEquivalent:@""];
         NSMenu *statesMenu = [[NSMenu alloc] initWithTitle:@"States"];
         NSMenuItem *ssGal = [statesMenu addItemWithTitle:@"Save States…" action:@selector(openGallery:) keyEquivalent:@"l"];

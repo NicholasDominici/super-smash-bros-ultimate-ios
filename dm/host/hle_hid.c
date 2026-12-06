@@ -34,18 +34,23 @@ _Static_assert(sizeof(NpadGcState) == 0x30, "NpadGcState ABI");
 
 // Front-end publishing: the keyboard / touch path (dm_input_set) and the physical controller path (dm_pad_set) are ORed; press edges are latched until the game's next read so short presses are not lost
 static _Atomic uint64_t g_btn, g_axes, g_latch, g_pad_btn, g_pad_axes, g_pad_latch;
+static _Atomic uint64_t g_peek_latch;   // presses since the last dm_input_peek (overlay reader)
+static _Atomic int g_hold;              // an overlay holds gameplay input (dm_input_hold)
 static _Atomic int64_t g_sampling = 1 << 16;   // starts high so the history entries below the newest keep positive sampling numbers
 static uint64_t pack(int32_t lx, int32_t ly, int32_t rx, int32_t ry) {
     return (uint64_t)(uint16_t)lx | (uint64_t)(uint16_t)ly << 16 | (uint64_t)(uint16_t)rx << 32 | (uint64_t)(uint16_t)ry << 48;
 }
+__attribute__((weak)) void dm_ss_check_pad_shortcut(uint64_t raw_buttons) { (void)raw_buttons; }
 void dm_input_set(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {
-    uint64_t old = atomic_exchange(&g_btn, buttons); atomic_fetch_or(&g_latch, buttons & ~old); atomic_store(&g_axes, pack(lx, ly, rx, ry));
+    uint64_t old = atomic_exchange(&g_btn, buttons); atomic_fetch_or(&g_latch, buttons & ~old); atomic_fetch_or(&g_peek_latch, buttons & ~old); atomic_store(&g_axes, pack(lx, ly, rx, ry));
+    dm_ss_check_pad_shortcut(buttons);
 }
 void dm_input_reset_virtual(void) {
     atomic_store(&g_btn,0);atomic_store(&g_axes,0);atomic_store(&g_latch,0);
 }
 void dm_pad_set(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {
-    uint64_t old = atomic_exchange(&g_pad_btn, buttons); atomic_fetch_or(&g_pad_latch, buttons & ~old); atomic_store(&g_pad_axes, pack(lx, ly, rx, ry));
+    uint64_t old = atomic_exchange(&g_pad_btn, buttons); atomic_fetch_or(&g_pad_latch, buttons & ~old); atomic_fetch_or(&g_peek_latch, buttons & ~old); atomic_store(&g_pad_axes, pack(lx, ly, rx, ry));
+    dm_ss_check_pad_shortcut(buttons);
 }
 // A slot is a physical identity during its connection, not its position in the
 // framework enumeration. Epochs reject callbacks queued before removal/reuse.
@@ -92,16 +97,48 @@ int dm_pad_set_player(unsigned player, uint64_t epoch, uint64_t buttons, int32_t
     pthread_mutex_lock(&g_input_mu);
     pad_slot *slot = &g_players[player];
     int accept = slot->connected && slot->epoch == epoch;
-    if (accept) { slot->latch |= buttons & ~slot->buttons; slot->buttons = buttons; slot->axes = pack(lx, ly, rx, ry); }
-    pthread_mutex_unlock(&g_input_mu); return accept;
+    if (accept) {
+        uint64_t rising = buttons & ~slot->buttons;
+        slot->latch |= rising; slot->buttons = buttons; slot->axes = pack(lx, ly, rx, ry);
+        atomic_fetch_or(&g_peek_latch, rising);
+    }
+    pthread_mutex_unlock(&g_input_mu);
+    if (accept) dm_ss_check_pad_shortcut(buttons);
+    return accept;
 }
 void dm_pad_release_players(void) {
     // Focus loss cancels unpublished short presses as well as held controls.
     atomic_store(&g_btn, 0); atomic_store(&g_axes, 0); atomic_store(&g_latch, 0);
     atomic_store(&g_pad_btn, 0); atomic_store(&g_pad_axes, 0); atomic_store(&g_pad_latch, 0);
+    atomic_store(&g_peek_latch, 0);
     pthread_mutex_lock(&g_input_mu);
     for (unsigned i = 0; i < DM_INPUT_MAX_PLAYERS; ++i) g_players[i].buttons = g_players[i].axes = g_players[i].latch = 0;
     pthread_mutex_unlock(&g_input_mu);
+}
+static int32_t ax(uint64_t v, int i);
+static int32_t pick(int32_t a, int32_t b);
+void dm_input_hold(int on) {
+    if (atomic_exchange(&g_hold, on) == on) return;
+    atomic_store(&g_latch, 0); atomic_store(&g_pad_latch, 0);
+    pthread_mutex_lock(&g_input_mu);
+    for (unsigned i = 0; i < DM_INPUT_MAX_PLAYERS; ++i) g_players[i].latch = 0;
+    pthread_mutex_unlock(&g_input_mu);
+}
+void dm_input_peek(uint64_t *buttons, int32_t axes[4]) {
+    uint64_t b = atomic_load(&g_btn) | atomic_load(&g_pad_btn) | atomic_exchange(&g_peek_latch, 0);
+    uint64_t k = atomic_load(&g_axes), p = atomic_load(&g_pad_axes);
+    int32_t out_a[4];
+    for (int i = 0; i < 4; i++) out_a[i] = pick(ax(k, i), ax(p, i));
+    pthread_mutex_lock(&g_input_mu);
+    for (unsigned i = 0; i < DM_INPUT_MAX_PLAYERS; ++i) {
+        if (!g_players[i].connected) continue;
+        b |= g_players[i].buttons;
+        uint64_t v = g_players[i].axes;
+        for (int j = 0; j < 4; j++) out_a[j] = pick(out_a[j], ax(v, j));
+    }
+    pthread_mutex_unlock(&g_input_mu);
+    if (buttons) *buttons = b & 0xffffull;
+    if (axes) { for (int i = 0; i < 4; i++) axes[i] = out_a[i]; }
 }
 uint64_t dm_input_samples(void) { return (uint64_t)atomic_load(&g_sampling); }
 // DM_KEYS scripted input (for tests): "seconds:key[+key][~hold seconds][*count/interval seconds],...", e.g. "8:A,12:A,15:Down~0.5,16:A+B,40:A*80/2" (A every 2 s from 40 s on, 80 times). Key names A B X Y LS RS L R ZL ZR (plus the sticks LLeft LUp LRight LDown and RLeft RUp RRight RDown) Plus Minus Left Up Right Down, left stick LLeft LUp LRight LDown,
@@ -190,6 +227,7 @@ static void fill(NpadState *s, uint32_t id, uint32_t style) {
         p = pack(pick(ax(p, 0), ax(legacy, 0)), pick(ax(p, 1), ax(legacy, 1)),
                  pick(ax(p, 2), ax(legacy, 2)), pick(ax(p, 3), ax(legacy, 3)));
     }
+    if (atomic_load(&g_hold)) { b = 0; k = 0; p = 0; }
     s->lx = pick(ax(k, 0), ax(p, 0)); s->ly = pick(ax(k, 1), ax(p, 1)); s->rx = pick(ax(k, 2), ax(p, 2)); s->ry = pick(ax(k, 3), ax(p, 3));
     b &= 0xffffull;
     if (s->lx < -STICK_THRESH) b |= 1u << 16;
@@ -348,7 +386,7 @@ HLE_FORCE("_ZN2nn3hid28ShowControllerFirmwareUpdateERKNS0_27ControllerFirmwareUp
 // without checking the mode, so in console mode the state stays empty (only the header is written). Super Mario Galaxy's pointer is the touch screen in handheld mode
 int touch_fill_n(void *out, int max, uint64_t now_ns);
 static void touch_read(void *s, int n) {
-    if (dm_opmode() == 0) { touch_fill_n(s, n, now_ns()); return; }
+    if (dm_opmode() == 0 && !atomic_load(&g_hold)) { touch_fill_n(s, n, now_ns()); return; }
     int64_t *p = s; p[0] = atomic_fetch_add(&g_sampling, 1) + 1; ((int32_t *)s)[2] = 0; ((int32_t *)s)[3] = 0;
 }
 HLE_FORCE("_ZN2nn3hid21InitializeTouchScreenEv", "connect to the hid touch screen; the host takes touch points from the front end", void, h_hid_InitTouch, void) {}
