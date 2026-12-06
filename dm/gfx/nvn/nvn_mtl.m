@@ -3213,10 +3213,12 @@ static const prog_t *bind_stages(const prog_t *p, int stages) {
     for (int st = 0; st < 5; st++) key.stage_serial[st] = S.bst[st] ? S.bst[st]->serial : 0;
     int created;
     prog_t *combined = nvn_program_cache_intern(&composites, &key, sizeof *combined, &created);
-    if (!created) return combined;
+    if (!created && combined->serial && serial_get(combined->serial)) return combined;
     NvProg *o = [NvProg new];
     for (int st = 0; st < 5; st++) if (S.bst[st]) { __unsafe_unretained NvProg *src = prog_get(S.bst[st]); o->sh[st] = src ? src->sh[st] : nil; if (st == 2 && src) o->unsupported_geometry = src->unsupported_geometry; }
-    combined->magic = MAGIC('P', 'R', 'O', 'G'); combined->serial = nvn_new_serial(); serial_put(combined->serial, o);
+    combined->magic = MAGIC('P', 'R', 'O', 'G');
+    if (!combined->serial) combined->serial = nvn_new_serial();
+    serial_put(combined->serial, o);
     { static int once; if (!once++) MLOG("per-stage program binding: first combined program (vertex %s fragment %s)", o->sh[0] ? o->sh[0]->key : "-", o->sh[1] ? o->sh[1]->key : "-"); }
     return combined;
 }
