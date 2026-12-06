@@ -515,7 +515,7 @@ HLE_FORCE("_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci", "fsp-srv → open(2)", Re
     { const char *c = strchr(path, ':'); size_t ln = c ? (size_t)(c - path) : 0; g_fsave[fd] = 0;
       for (int i = 0; c && i < g_nmnt; i++) if (strlen(g_mnt[i].name) == ln && !strncmp(g_mnt[i].name, path, ln)) g_fsave[fd] = g_mnt[i].commit[0] != 0; }
     fslog_init();
-    if (g_fslog && fd < 4096) { pthread_mutex_lock(&g_fslog_lock); free(g_fdpath[fd]); g_fdpath[fd] = strdup(path); pthread_mutex_unlock(&g_fslog_lock); }
+    if (fd < 4096) { pthread_mutex_lock(&g_fslog_lock); free(g_fdpath[fd]); g_fdpath[fd] = strdup(path); pthread_mutex_unlock(&g_fslog_lock); }
     if (g_flag.fs) LOG("fs open [%.2fs] %s mode=%d → fd %d", (now_ns() - g_t0_ns) / 1e9, path, mode, fd);
     return RES_OK;
 }
@@ -586,8 +586,10 @@ HLE_FORCE("_ZN2nn2fs11SetFileSizeENS0_10FileHandleEl", "fsp-srv → ftruncate(2)
 HLE_FORCE("_ZN2nn2fs9FlushFileENS0_10FileHandleE", "fsp-srv; host writes are already in the page cache, flushing is a no-op", Result, h_fs_FlushFile, uint64_t h) { (void)h; return RES_OK; }
 HLE_FORCE("_ZN2nn2fs9CloseFileENS0_10FileHandleE", "fsp-srv → close(2)", void, h_fs_CloseFile, uint64_t h) {
     if (!h) return;   // the null handle after a failed open (see ReadFile): do not touch fd 0
-    g_fmode[(int)h & 0xffff] = 0; g_fsave[(int)h & 0xffff] = 0;
-    close((int)h); }
+    int fd = (int)h;
+    g_fmode[fd & 0xffff] = 0; g_fsave[fd & 0xffff] = 0;
+    if (fd >= 0 && fd < 4096) { pthread_mutex_lock(&g_fslog_lock); free(g_fdpath[fd]); g_fdpath[fd] = NULL; pthread_mutex_unlock(&g_fslog_lock); }
+    close(fd); }
 HLE_FORCE("_ZN2nn2fs15GetFileOpenModeENS0_10FileHandleE", "fsp-srv; the open mode is recorded by the host", int, h_fs_GetFileOpenMode, uint64_t h) { return g_fmode[(int)h & 0xffff]; }
 
 // ---------- Path operations ----------
@@ -775,7 +777,7 @@ static void ss_rm_tree(const char *path) {
 static int ss_copy_tree(const char *src, const char *dst) {
     struct stat st;
     if (lstat(src, &st)) return 0;
-    if (!clonefile(src, dst, 0)) return 1;   // APFS zero-copy instant directory/file clone!
+    if (!clonefile(src, dst, 0)) return 1;   // APFS zero-copy instant directory/file clone
     if (S_ISDIR(st.st_mode)) {
         if (mkdir(dst, 0755) && errno != EEXIST) return 0;
         DIR *d = opendir(src);
@@ -807,55 +809,21 @@ static int ss_copy_tree(const char *src, const char *dst) {
     return ok;
 }
 
-static int ss_find_save_dir(char *out, size_t n) {
-    for (int i = 0; i < g_nmnt; i++) {
-        if (!g_mnt[i].ro && g_mnt[i].commit[0] && g_mnt[i].dir[0]) {
-            strlcpy(out, g_mnt[i].dir, n);
-            return 1;
-        }
-    }
-    for (int i = 0; i < g_nmnt; i++) {
-        if (!g_mnt[i].ro && g_mnt[i].dir[0]) {
-            strlcpy(out, g_mnt[i].dir, n);
-            return 1;
-        }
-    }
-    const char *env = getenv("DM_SAVE");
-    if (!env || !*env) env = getenv("DM_SAVE_DIR");
-    if (env && *env) { strlcpy(out, env, n); return 1; }
-    return 0;
-}
-
-int dm_fs_ss_save(const char *slot_dir) {
-    char save_dir[1024];
-    if (!ss_find_save_dir(save_dir, sizeof save_dir)) return 1;   // no active save mount yet
-    struct stat st;
-    if (stat(save_dir, &st) || !S_ISDIR(st.st_mode)) return 1;
-    char dst[1200];
-    snprintf(dst, sizeof dst, "%s/save_snap", slot_dir);
-    ss_rm_tree(dst);
-    return ss_copy_tree(save_dir, dst);
-}
-
-int dm_fs_ss_restore(const char *slot_dir) {
-    char save_dir[1024], src[1200];
-    if (!ss_find_save_dir(save_dir, sizeof save_dir)) return 1;
-    snprintf(src, sizeof src, "%s/save_snap", slot_dir);
+static int ss_restore_dir_contents(const char *src, const char *dst) {
     struct stat st;
     if (stat(src, &st) || !S_ISDIR(st.st_mode)) return 1;
-    // Restore contents inside save_dir without breaking directory identity
-    DIR *d = opendir(save_dir);
+    DIR *d = opendir(dst);
     if (d) {
         struct dirent *e;
         while ((e = readdir(d))) {
             if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
             char child[1400];
-            snprintf(child, sizeof child, "%s/%s", save_dir, e->d_name);
+            snprintf(child, sizeof child, "%s/%s", dst, e->d_name);
             ss_rm_tree(child);
         }
         closedir(d);
     } else {
-        mkdir(save_dir, 0755);
+        mkdir(dst, 0755);
     }
     DIR *sd = opendir(src);
     if (!sd) return 0;
@@ -865,9 +833,187 @@ int dm_fs_ss_restore(const char *slot_dir) {
         if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
         char sc[1400], dc[1400];
         snprintf(sc, sizeof sc, "%s/%s", src, e->d_name);
-        snprintf(dc, sizeof dc, "%s/%s", save_dir, e->d_name);
+        snprintf(dc, sizeof dc, "%s/%s", dst, e->d_name);
         if (!ss_copy_tree(sc, dc)) { ok = 0; break; }
     }
     closedir(sd);
     return ok;
+}
+
+static int ss_find_save_dirs(char *work_out, size_t wn, char *commit_out, size_t cn) {
+    work_out[0] = 0;
+    commit_out[0] = 0;
+    for (int i = 0; i < g_nmnt; i++) {
+        if (!g_mnt[i].ro && g_mnt[i].dir[0]) {
+            strlcpy(work_out, g_mnt[i].dir, wn);
+            if (g_mnt[i].commit[0]) strlcpy(commit_out, g_mnt[i].commit, cn);
+            return 1;
+        }
+    }
+    const char *env = getenv("DM_SAVE");
+    if (!env || !*env) env = getenv("DM_SAVE_DIR");
+    if (env && *env) { strlcpy(work_out, env, wn); return 1; }
+    return 0;
+}
+
+int dm_fs_ss_save(const char *slot_dir) {
+    char save_dir[1024], commit_dir[1024];
+    if (!ss_find_save_dirs(save_dir, sizeof save_dir, commit_dir, sizeof commit_dir)) return 1;
+    struct stat st;
+    if (stat(save_dir, &st) || !S_ISDIR(st.st_mode)) return 1;
+    char dst[1200];
+    snprintf(dst, sizeof dst, "%s/save_snap", slot_dir);
+    ss_rm_tree(dst);
+    int ok = ss_copy_tree(save_dir, dst);
+    if (ok && commit_dir[0] && !stat(commit_dir, &st) && S_ISDIR(st.st_mode)) {
+        char cdst[1200];
+        snprintf(cdst, sizeof cdst, "%s/save_commit_snap", slot_dir);
+        ss_rm_tree(cdst);
+        ss_copy_tree(commit_dir, cdst);
+    }
+    return ok;
+}
+
+int dm_fs_ss_restore(const char *slot_dir) {
+    char save_dir[1024], commit_dir[1024], src[1200];
+    if (!ss_find_save_dirs(save_dir, sizeof save_dir, commit_dir, sizeof commit_dir)) return 1;
+    snprintf(src, sizeof src, "%s/save_snap", slot_dir);
+    int ok = ss_restore_dir_contents(src, save_dir);
+    if (ok && commit_dir[0]) {
+        char csrc[1200];
+        snprintf(csrc, sizeof csrc, "%s/save_commit_snap", slot_dir);
+        ss_restore_dir_contents(csrc, commit_dir);
+    }
+    return ok;
+}
+
+// ---------- Save state mount table + open FileHandle (fd) serialization for cross-session resume ----------
+typedef struct {
+    char name[32];
+    char dir[1024];
+    char commit[1024];
+    int32_t ro;
+    int32_t is_txn;
+} ss_fs_mnt_rec_t;
+
+typedef struct {
+    int32_t fd;
+    uint8_t mode;
+    uint8_t is_save;
+    uint16_t _pad;
+    char guest_path[1024];
+} ss_fs_fd_rec_t;
+
+int dm_fs_ss_save_state(uint8_t **buf_out, size_t *len_out) {
+    if (buf_out) *buf_out = NULL;
+    if (len_out) *len_out = 0;
+    pthread_mutex_lock(&g_lock);
+    uint32_t nm = (uint32_t)g_nmnt;
+    ss_fs_mnt_rec_t *mrecs = nm ? calloc(nm, sizeof *mrecs) : NULL;
+    for (uint32_t i = 0; i < nm; i++) {
+        strlcpy(mrecs[i].name, g_mnt[i].name, sizeof mrecs[i].name);
+        strlcpy(mrecs[i].dir, g_mnt[i].commit[0] ? g_mnt[i].commit : g_mnt[i].dir, sizeof mrecs[i].dir);
+        strlcpy(mrecs[i].commit, g_mnt[i].commit, sizeof mrecs[i].commit);
+        mrecs[i].ro = g_mnt[i].ro;
+        mrecs[i].is_txn = g_mnt[i].commit[0] != 0;
+    }
+    pthread_mutex_unlock(&g_lock);
+
+    pthread_mutex_lock(&g_fslog_lock);
+    uint32_t nf = 0;
+    for (int fd = 3; fd < 4096; fd++) if (g_fmode[fd] && g_fdpath[fd]) nf++;
+    ss_fs_fd_rec_t *frecs = nf ? calloc(nf, sizeof *frecs) : NULL;
+    uint32_t fi = 0;
+    for (int fd = 3; fd < 4096 && fi < nf; fd++) {
+        if (!g_fmode[fd] || !g_fdpath[fd]) continue;
+        frecs[fi].fd = fd;
+        frecs[fi].mode = g_fmode[fd];
+        frecs[fi].is_save = g_fsave[fd];
+        strlcpy(frecs[fi].guest_path, g_fdpath[fd], sizeof frecs[fi].guest_path);
+        fi++;
+    }
+    pthread_mutex_unlock(&g_fslog_lock);
+
+    size_t tot = 8 + (size_t)nm * sizeof(ss_fs_mnt_rec_t) + (size_t)fi * sizeof(ss_fs_fd_rec_t);
+    uint8_t *buf = malloc(tot);
+    if (!buf) { free(mrecs); free(frecs); return 0; }
+    memcpy(buf, &nm, 4);
+    memcpy(buf + 4, &fi, 4);
+    size_t off = 8;
+    if (nm) { memcpy(buf + off, mrecs, (size_t)nm * sizeof(ss_fs_mnt_rec_t)); off += (size_t)nm * sizeof(ss_fs_mnt_rec_t); }
+    if (fi) { memcpy(buf + off, frecs, (size_t)fi * sizeof(ss_fs_fd_rec_t)); off += (size_t)fi * sizeof(ss_fs_fd_rec_t); }
+    free(mrecs); free(frecs);
+    *buf_out = buf; *len_out = off;
+    return 1;
+}
+
+int dm_fs_ss_restore_mounts(const uint8_t *buf, size_t len) {
+    if (!buf || len < 8) return 1;
+    uint32_t nm = 0, nf = 0;
+    memcpy(&nm, buf, 4); memcpy(&nf, buf + 4, 4);
+    size_t need = 8 + (size_t)nm * sizeof(ss_fs_mnt_rec_t) + (size_t)nf * sizeof(ss_fs_fd_rec_t);
+    if (need > len) return 0;
+    const ss_fs_mnt_rec_t *mrecs = (const ss_fs_mnt_rec_t *)(buf + 8);
+    // Ensure all saved mounts exist (handles cold-boot load from early splash before MountSaveData)
+    for (uint32_t i = 0; i < nm; i++) {
+        int have = 0;
+        pthread_mutex_lock(&g_lock);
+        for (int j = 0; j < g_nmnt; j++) if (!strcmp(g_mnt[j].name, mrecs[i].name)) { have = 1; break; }
+        pthread_mutex_unlock(&g_lock);
+        if (have) continue;
+        char dir[1024];
+        if (mrecs[i].is_txn) {
+            const char *env = getenv("DM_SAVE");
+            if (!env || !*env) env = getenv("DM_SAVE_DIR");
+            strlcpy(dir, (env && *env) ? env : mrecs[i].dir, sizeof dir);
+            mount_ex(mrecs[i].name, dir, mrecs[i].ro, 1);
+        } else if (!strcmp(mrecs[i].name, "rom")) {
+            char tmp[1024];
+            mount_ex("rom", envdir("DM_ROMFS", "romfs", tmp, sizeof tmp), 1, 0);
+        } else {
+            mount_ex(mrecs[i].name, mrecs[i].dir, mrecs[i].ro, 0);
+        }
+    }
+    return 1;
+}
+
+int dm_fs_ss_restore_fds(const uint8_t *buf, size_t len) {
+    if (!buf || len < 8) return 1;
+    uint32_t nm = 0, nf = 0;
+    memcpy(&nm, buf, 4); memcpy(&nf, buf + 4, 4);
+    size_t need = 8 + (size_t)nm * sizeof(ss_fs_mnt_rec_t) + (size_t)nf * sizeof(ss_fs_fd_rec_t);
+    if (need > len) return 0;
+    const ss_fs_fd_rec_t *frecs = (const ss_fs_fd_rec_t *)(buf + 8 + (size_t)nm * sizeof(ss_fs_mnt_rec_t));
+    // Re-open any open guest file descriptors at their exact saved fd numbers
+    int reopened = 0;
+    for (uint32_t i = 0; i < nf; i++) {
+        int want_fd = frecs[i].fd;
+        if (want_fd < 3 || want_fd >= 4096) continue;
+        int same = 0;
+        pthread_mutex_lock(&g_fslog_lock);
+        if (g_fmode[want_fd] == frecs[i].mode && g_fdpath[want_fd] && !strcmp(g_fdpath[want_fd], frecs[i].guest_path)) same = 1;
+        pthread_mutex_unlock(&g_fslog_lock);
+        if (same) continue;
+
+        char hp[1024];
+        int okp = 0;
+        { PATH_LOCK(); okp = host_path_ex(frecs[i].guest_path, hp, sizeof hp, NULL, 0); }
+        if (!okp) { LOG("savestate fs: could not resolve %s for fd %d", frecs[i].guest_path, want_fd); continue; }
+        int oflags = (frecs[i].mode & (MODE_WRITE | MODE_APPEND)) ? ((frecs[i].mode & MODE_READ) ? O_RDWR : O_WRONLY) : O_RDONLY;
+        int nfd = open(hp, oflags);
+        if (nfd < 0) { LOG("savestate fs: open %s failed (%s) for fd %d", hp, strerror(errno), want_fd); continue; }
+        if (nfd != want_fd) {
+            if (dup2(nfd, want_fd) < 0) { close(nfd); continue; }
+            close(nfd);
+        }
+        g_fmode[want_fd] = frecs[i].mode;
+        g_fsave[want_fd] = frecs[i].is_save;
+        pthread_mutex_lock(&g_fslog_lock);
+        free(g_fdpath[want_fd]);
+        g_fdpath[want_fd] = strdup(frecs[i].guest_path);
+        pthread_mutex_unlock(&g_fslog_lock);
+        reopened++;
+    }
+    if (reopened) LOG("savestate fs: restored %d open file descriptor(s)", reopened);
+    return 1;
 }
