@@ -9,6 +9,7 @@
 #include "front.h"
 #include "hle.h"
 #include <signal.h>
+#include "savestate_mac.h"
 
 extern int dm_smash_relay_foreground(void) __attribute__((weak_import));
 extern int dm_smash_relay_offscreen(void) __attribute__((weak_import));
@@ -55,6 +56,21 @@ void front_run(void (*guest)(void)) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        NSMenu *bar = [NSMenu new];
+        NSMenuItem *appItem = [NSMenuItem new];
+        [bar addItem:appItem];
+        NSMenu *appMenu = [NSMenu new];
+        [appMenu addItemWithTitle:[NSString stringWithFormat:@"Quit %@", @DM_GAME_NAME] action:@selector(terminate:) keyEquivalent:@"q"];
+        appItem.submenu = appMenu;
+        g_ss_target = [DmSaveStatesMenuTarget new];
+        NSMenuItem *statesItem = [[NSMenuItem alloc] initWithTitle:@"States" action:nil keyEquivalent:@""];
+        NSMenu *statesMenu = [[NSMenu alloc] initWithTitle:@"States"];
+        NSMenuItem *ssGal = [statesMenu addItemWithTitle:@"Save States…" action:@selector(openGallery:) keyEquivalent:@"l"];
+        ssGal.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagShift;
+        ssGal.target = g_ss_target;
+        statesItem.submenu = statesMenu;
+        [bar addItem:statesItem];
+        NSApp.mainMenu = bar;
         NSRect r = NSMakeRect(0, 0, 1280, 720);
         NSWindow *win = [[NSWindow alloc] initWithContentRect:r
                                                     styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable
@@ -73,6 +89,7 @@ void front_run(void (*guest)(void)) {
         [NSApp activateIgnoringOtherApps:YES];
         [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown | NSEventMaskKeyUp handler:^NSEvent *(NSEvent *e) {
             if (e.window != win) return e;   // Only swallow keys for the game window; other windows such as the software keyboard input box receive typing as usual
+            if (e.modifierFlags & NSEventModifierFlagCommand) return e;   // Let Command shortcuts (Save States ⌘⇧L, Quit ⌘Q) reach the menu bar
             if (!e.isARepeat) on_key(e, e.type == NSEventTypeKeyDown);
             return nil;   // Swallow it to avoid the system beep
         }];

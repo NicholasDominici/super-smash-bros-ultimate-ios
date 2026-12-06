@@ -585,7 +585,7 @@ def build_capture_host(profile: Path, rewritten: Path, work: Path, env: dict, jo
     for path in (host_dir, REPO / 'dm/gfx/nvn/include', REPO / 'dm/third_party/vulkan-headers/include',
                  include, profile, vpx, REPO / 'dm/third_party/stb_vorbis'):
         command.append('-I' + str(path))
-    command += ['-o', str(host), *map(str, sources), str(library)]
+    command += ['-o', str(host), *map(str, sources), str(library), '-lcompression']
     for name in ('Cocoa', 'QuartzCore', 'Metal', 'AudioToolbox', 'VideoToolbox', 'CoreMedia', 'CoreVideo', 'IOSurface', 'ImageIO', 'UniformTypeIdentifiers'):
         command += ['-framework', name]
     run(command, work, 'capture-host-build', env)

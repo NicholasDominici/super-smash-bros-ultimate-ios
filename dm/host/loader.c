@@ -738,3 +738,24 @@ size_t dm_nro_memory_bytes(int bss_only) {
     }
     dm_nro_unlock(); return bytes;
 }
+
+int dm_nro_ss_enum_spans(void (*cb)(uintptr_t base, size_t size, void *ctx), void *ctx) {
+    if (!cb) return 0;
+    int n = 0;
+    dm_nro_lock();
+    for (unsigned i = 0; i < DM_NRO_MAX; i++) {
+        const module_t *m = &g_nro[i];
+        if (!m->base || !m->active || m->retiring) continue;
+        if (m->key_page_off > m->data_off) {
+            uint64_t rx = (m->text_end + 0x3FFF) & ~0x3FFFull;
+            uint64_t lo_off = m->data_off & ~0x3FFFull;
+            if (lo_off < rx) lo_off = rx;
+            if (m->key_page_off > lo_off) {
+                cb((uintptr_t)(m->base + lo_off), (size_t)(m->key_page_off - lo_off), ctx);
+                n++;
+            }
+        }
+    }
+    dm_nro_unlock();
+    return n;
+}

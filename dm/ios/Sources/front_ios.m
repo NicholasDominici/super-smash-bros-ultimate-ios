@@ -14,6 +14,7 @@
 #import "DmControllerFeedback.h"
 #import "DmCloudSave.h"
 #import "DmFPSOverlay.h"
+#import "DmSaveStatesOverlay.h"
 #include "dm_display_geometry.h"
 #include "dm_split_layout.h"
 #include "smash_display.h"
@@ -29,6 +30,7 @@ int front_ios_boot_ok(void);
 
 static CAMetalLayer *g_layer;
 static __weak UIView *g_scene_root;
+static __weak UIViewController *g_root;
 void front_ios_display_geometry_changed(void){
     dispatch_async(dispatch_get_main_queue(),^{[g_scene_root setNeedsLayout];dm_gamepad_geometry_changed();});
 }
@@ -112,6 +114,7 @@ static DmFPSOverlay *front_ios_fps_overlay(void);
         }]];
     }
 #endif
+    g_root = self;
     g_scene_root=self.view;
     front_ios_power_watch();
     if (!front_ios_boot_ok()) {   // No game files: show a hint and do not start the host
@@ -270,6 +273,21 @@ int front_text_input(const char *title, const char *sub, const char *guide, cons
     if (!r) return 0;
     snprintf(out, out_cap, "%s", text.UTF8String ? text.UTF8String : "");
     return 1;
+}
+
+// Save States (minimal floating screenshot strip)
+void front_savestates_open(void) {
+    if (![NSThread isMainThread]) { dispatch_async(dispatch_get_main_queue(), ^{ front_savestates_open(); }); return; }
+    UIViewController *vc = g_root;
+    if (!vc) {
+        for (UIScene *s in UIApplication.sharedApplication.connectedScenes)
+            if ([s isKindOfClass:UIWindowScene.class])
+                for (UIWindow *w in ((UIWindowScene *)s).windows)
+                    if (w.isKeyWindow) vc = w.rootViewController;
+    }
+    if (!vc) return;
+    NSString *title = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleDisplayName"] ?: @"Save States";
+    dm_savestates_present_vc((__bridge void *)vc, title.UTF8String);
 }
 
 // Save write failed (most likely the phone's storage is full): show a notice on the main thread without blocking the game. hle_fs.c calls this when a save transaction is refused or a mount has to fall back to read-only;

@@ -7315,6 +7315,10 @@ static int present_now(const tex_t *t, double period, uint64_t frame, uint64_t t
     PD("X ser=%llu", t->serial);
     id<MTLTexture> src = tex_mtl(t);
     if (!src) { RED_ONCE(8, "present texture could not get an MTLTexture"); return 0; }
+    {
+        extern void mtl_ss_note_present_tex(id<MTLTexture> tex, const int crop[4]);
+        mtl_ss_note_present_tex(src, crop);
+    }
     if (dm_smash_relay_offscreen()) {
         // No display-link or nextDrawable dependency in this explicit Mac-only
         // development mode; the window may be covered by Device Hub.
@@ -7753,4 +7757,49 @@ void mtl_wait_state_dump(void) {
          (unsigned long long)g_pq_in, (unsigned long long)g_pq_done, g_cb != nil, atomic_load(&g_sub_thread_set));
 }
 void mtl_alloc_stats(uint64_t *waits, uint64_t *grown, int *n) { *waits = g_alloc_waits; *grown = g_alloc_grown; *n = g_alloc_n; }   // Main submit allocator pool: how many times it waited, how many times it grew, how many exist now
+
+// Save-state helpers exposed to nvn_savestate.m
+void own_ss_enum_live_textures(void (*cb)(id<MTLTexture> tex, void *ctx), void *ctx) {
+    if (!cb) return;
+    pthread_mutex_lock(&g_smu);
+    CFMutableSetRef seen = CFSetCreateMutable(NULL, 0, NULL);
+    for (uint32_t i = 0; i < g_by_serial.cap; i++) {
+        void *v = g_by_serial.vals[i];
+        if (!v) continue;
+        id obj = (__bridge id)v;
+        id<MTLTexture> tex = nil;
+        if ([obj conformsToProtocol:@protocol(MTLTexture)]) tex = (id<MTLTexture>)obj;
+        else if ([obj isKindOfClass:[NvPkg class]]) tex = ((NvPkg *)obj)->tex;
+        if (!tex) continue;
+        const void *tv = (__bridge const void *)tex;
+        if (CFSetContainsValue(seen, tv)) continue;
+        CFSetAddValue(seen, tv);
+        cb(tex, ctx);
+    }
+    for (uint32_t i = 0; i < g_alias.cap; i++) {
+        void *v = g_alias.vals[i];
+        if (!v) continue;
+        id obj = (__bridge id)v;
+        if (![obj conformsToProtocol:@protocol(MTLTexture)]) continue;
+        const void *tv = (__bridge const void *)obj;
+        if (CFSetContainsValue(seen, tv)) continue;
+        CFSetAddValue(seen, tv);
+        cb((id<MTLTexture>)obj, ctx);
+    }
+    CFRelease(seen);
+    pthread_mutex_unlock(&g_smu);
+}
+
+void mtl_ss_device_and_queue(id<MTLDevice> *dev_out, id<MTLCommandQueue> *q_out) {
+    if (!g_dev) mtl_init();
+    if (dev_out) *dev_out = g_dev;
+    if (q_out) *q_out = g_q;
+}
+
+void mtl_ss_invalidate_after_restore(void) {
+    atomic_fetch_add(&g_pool_gen, 1);
+    pthread_mutex_lock(&g_smu);
+    g_ser_gen++;
+    pthread_mutex_unlock(&g_smu);
+}
 #pragma clang attribute pop

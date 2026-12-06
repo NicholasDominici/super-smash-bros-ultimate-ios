@@ -52,6 +52,8 @@ $(B)/t_condvar: t_condvar.c t_condvar_stub.c ../hle_thread.c ../dm.h $(GAME_H) |
 	clang -O1 -Wno-unused-function -DDM_TEST_HOOKS -I.. $(GINC) -o $@ t_condvar.c t_condvar_stub.c ../hle_thread.c
 $(B)/t_condvar_old: t_condvar.c t_condvar_stub.c ../hle_thread.c ../dm.h $(GAME_H) | $(B)
 	clang -O1 -Wno-unused-function -DDM_TEST_HOOKS -DDM_TEST_CV_OLD_ORDER -I.. $(GINC) -o $@ t_condvar.c t_condvar_stub.c ../hle_thread.c
+$(B)/t_savestate: t_savestate.c t_condvar_stub.c ../hle_savestate.c ../hle_savestate.h ../hle_thread.c ../hle_os.c ../entry.S ../dm.h $(GAME_H) | $(B)
+	clang -O1 -g -Wall -Wno-unused-function -DDM_TEST_MODULE_OF -DDM_TEST_GUEST_CLOCK -DDM_TEST_REAL_CTX -DDM_TEST_THREAD_ENTER -I.. $(GINC) -o $@ t_savestate.c t_condvar_stub.c ../entry.S -lcompression
 $(B):
 	mkdir -p $@
 .PHONY: run tsan feedback-tsan
