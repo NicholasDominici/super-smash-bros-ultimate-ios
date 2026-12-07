@@ -879,7 +879,7 @@ def parse_args(argv=None):
     parser.add_argument('--update', type=Path, help='your update 13.0.5 NSP (v2031616)')
     parser.add_argument('--keys', type=Path, help='your prod.keys; required with --base')
     parser.add_argument('--work', type=Path, required=True, help='new private build directory outside the checkout and inputs')
-    parser.add_argument('--bundle-id', required=True, help='your explicit App ID; retain it and the signing team for updates')
+    parser.add_argument('--bundle-id', default='org.nxnative.smash', help='your explicit App ID (default org.nxnative.smash; AltStore/SideStore/Sideloadly replace it automatically, keep the same ID for updates)')
     parser.add_argument('--cloud-container', default='', help='opt into your own CloudKit container; off by default')
     parser.add_argument('--frame-generation', choices=('off', 'on'), default='off', help='optional generated frames; 60 Hz simulation remains unchanged')
     parser.add_argument('--display-aspect', choices=('16:9', '4:3'), default='16:9',
@@ -1010,7 +1010,8 @@ def main(argv=None) -> int:
         if completeness['known_geometry_gap']:
             print('The explicitly accepted geometry shader gap remains; see docs/VALIDATION.md')
         if not args.prepare_only:
-            print(f'Unsigned {"app" if args.app_only else "IPA"}: {output}\nNext: python tools/sign_install.py --help')
+            kind = 'app' if args.app_only else 'IPA (AltStore / SideStore / Sideloadly ready)'
+            print(f'Unsigned {kind}: {output}\nInstall directly with AltStore, SideStore, Sideloadly, LiveContainer, or Xcode (python tools/sign_install.py --help)')
     return 0
 
 

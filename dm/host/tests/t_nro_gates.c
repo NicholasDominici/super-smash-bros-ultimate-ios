@@ -7,6 +7,9 @@
 #include "../hle.c"
 struct dm_flags g_flag;
 uint64_t unimpl_stubs[4096];
+pthread_key_t g_keygate;
+_Alignas(4096) uint64_t dm_gate_top[GATE_SLOTS];
+const uint8_t dm_gate_stubs[GATE_SLOTS * 16];
 void *hlecount_wrap(const char *kind, const char *name, void *fn) { (void)kind; (void)name; return fn; }
 uint64_t guest_ns(void) { return 6250; }
 uint64_t svc_dispatch(int number, uint64_t *registers, uint64_t original) { (void)registers; return number + original; }

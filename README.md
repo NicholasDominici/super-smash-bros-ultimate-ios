@@ -1,5 +1,7 @@
 # Super Smash Bros. Ultimate for iPhone and iPad
 
+[![Source checks](https://github.com/NicholasDominici/super-smash-bros-ultimate-ios/actions/workflows/checks.yml/badge.svg)](https://github.com/NicholasDominici/super-smash-bros-ultimate-ios/actions/workflows/checks.yml)
+
 An experimental native Apple Silicon port of **Super Smash Bros. Ultimate
 13.0.5**, built on [nxnative](https://github.com/seedds/nxnative) and the
 [Odyssey iOS port](https://github.com/NicholasDominici/super-mario-odyssey-ios).
@@ -45,18 +47,9 @@ game, executable game modules, shaders, keys, saves or installable game IPA.
   a short impact thump when a shield blocks a hit. Effects honor each player's
   custom Guard mapping and stop on release, expiry, disconnect or backgrounding.
 - Per-controller motion transport where hardware and the game support it.
-- Optional background **iCloud saves**, using your own developer container.
-- **Save States**: minimal floating bottom-strip screenshot overlay over the live
-  game (tap a screenshot to resume, tap `+` to save, press and hold to overwrite
-  or delete, or tap the game above to dismiss), with full gamepad navigation
-  (`ZL + ZR + Minus` toggles the strip while locking gameplay input, D-pad /
-  Left Stick focuses cards, `A` resumes or saves, hold `A` or press `X`/`Y` for
-  Overwrite/Delete, `B` dismisses), backed by stop-the-world ARM64
-  thread/context capture, in-place LZ4-compressed guest memory restore, Metal
-  render-target VRAM snapshots, and APFS `clonefile` save snapshots; accessible
-  from the in-game menu on iOS/iPadOS/Duo, `States → Save States…` (`⌘⇧L`) on
-  macOS, or `ZL + ZR + Minus` on any controller (instant full-state resume
-  operates within the running session).
+- Optional background **iCloud saves**, using your own developer container (off by default; local saves in the Files app work out of the box on Free Apple IDs).
+- **Save States**: frosted-glass bottom dock over the live game (anchored to the top display in iPhone Duo DS Mode; tap a slot to load, tap `+` to save, hold or press `Y` to overwrite/delete, tap the game above to dismiss), with `Slot N` pills, gliding cyan-white focus ring, full gamepad navigation (`ZL + ZR + Minus` toggles the dock while locking gameplay input, D-pad / Left Stick focuses cards, `A` loads or saves, `X` quick-saves, `Y` or hold `A` opens Overwrite/Delete, `B` dismisses), a Siri-style liquid-refraction GPU load ripple, and cold-boot + in-session restore backed by stop-the-world ARM64 thread/context capture, LZ4-compressed guest memory, Metal render-target VRAM snapshots, and APFS `clonefile` save snapshots; accessible from the in-game menu on iOS/iPadOS/Duo, `States → Save States…` (`⌘⇧L`) on macOS, or `ZL + ZR + Minus` on any controller.
+- **iPhone Duo DS-mode gamepad**: half-folded and portrait DS Mode splits the picture onto the upper display and the touch gamepad onto the lower half with edge-aligned controls matching the unfolded layout.
 - An optional generated-frame presentation path; gameplay simulation stays at
   60 Hz. This is not native 120 FPS rendering and is off by default for Smash.
   See [frame-rate setup and the tap-to-hide FPS corner](docs/FRAME_RATE.md).
@@ -135,20 +128,19 @@ Port source is MIT; see [LICENSE](LICENSE) and [PROVENANCE.md](docs/PROVENANCE.m
 This is an unofficial fan project. Nintendo's game, content and trademarks are
 not covered by the source license.
 
+Related ports: [Super Mario Odyssey](https://github.com/NicholasDominici/super-mario-odyssey-ios) · [Tears of the Kingdom](https://github.com/NicholasDominici/totk-ios) · [Ocarina of Time](https://github.com/NicholasDominici/oot-ios) · [nxnative](https://github.com/NicholasDominici/nxnative)
+
 ## Install it yourself
 
 No AI assistant is required. You need an **Apple Silicon Mac**, **Xcode 27 or
-newer**, an iPhone/iPad on **iOS/iPadOS 26 or newer**, your own game files and keys,
-and a developer team able to provision **Increased Memory Limit and Extended
-Virtual Addressing**. The development-signing path uses a paid Apple Developer
-team. Free-team signing and lower-memory devices are unverified. The game's
-merged archive alone is about 17.6 GB; allow substantial additional space for
-input packages, extraction, shader caches, app staging and device installation.
+newer**, an iPhone/iPad on **iOS/iPadOS 26 or newer**, and your own game files and keys.
+**No JIT or jailbreak is required.** The game's merged archive alone is about 17.6 GB;
+allow substantial additional space for input packages, extraction, shader caches,
+app staging and device installation.
 
 1. **Prepare Xcode and tools.** Open Xcode, accept its license, finish component
-   installation and sign in under **Xcode → Settings → Apple Accounts**. Select
-   it under **Settings → Locations → Command Line Tools**. With
-   [Homebrew](https://brew.sh/) installed, run:
+   installation, and select it under **Xcode → Settings → Locations → Command Line Tools**.
+   With [Homebrew](https://brew.sh/) installed, run:
 
    ```sh
    xcodebuild -downloadComponent MetalToolchain
@@ -196,58 +188,76 @@ input packages, extraction, shader caches, app staging and device installation.
 
    </details>
 
-4. **Build an unsigned app.** Replace the example paths and choose a bundle ID
-   you control. `--work` must name a **new** directory for each build:
+4. **Build an unsigned IPA (or `.app`).** Replace the example paths below. `--work`
+   must name a **new** directory for each build:
 
    ```sh
+   # Unsigned IPA for Sideloadly / AltStore / SideStore / LiveContainer:
    python tools/smash.py \
      --base "$HOME/Games/Smash/Base.xci" \
      --update "$HOME/Games/Smash/Update-13.0.5.nsp" \
      --keys "$HOME/Games/Keys/prod.keys" \
-     --bundle-id com.yourname.smash \
      --work "$HOME/Games/Smash-build-01" \
-     --app-only \
      --allow-known-geometry-gap
    ```
 
-   Static extraction includes the game's UI and particle-effect shader carriers.
-   For an iPad, add `--display-aspect 4:3` to prepare the matching camera and
-   US-English UI. Leave the flag out for the original 16:9 view. Reused rewritten
-   modules are cloned before the main module is refreshed; original inputs and
-   caches remain unchanged. Optional shader capture currently uses 16:9.
-   Optional bounded native capture is available for diagnostics; see
-   [INPUTS.md](docs/INPUTS.md). It is not required for the known registered and
-   battle shader keys covered by the current static sources.
-   The last flag explicitly accepts the one documented unsupported geometry
-   shader. Other failed or missing shaders still stop packaging. The first build
-   extracts the game, rewrites its modules and compiles shaders; detailed logs
-   stay in the private work directory. This project still has the graphics and
-   live-test limitations described above. The final line prints the unsigned
-   app path. It contains your game files and must stay private.
+   For an iPad or iPhone Duo, add `--display-aspect 4:3` to prepare the matching camera
+   and US-English UI. Leave the flag out for the original 16:9 view. If you plan to sign
+   and install directly over USB with Xcode (`tools/sign_install.py`), add `--app-only`
+   and `--bundle-id com.yourname.smash` to use APFS clones and skip zipping the ~18 GB IPA.
+   Paid Apple Developer accounts sideloading an IPA can prefix `DM_EXTENDED_VA=1` to also
+   embed `com.apple.developer.kernel.extended-virtual-addressing` in the unsigned IPA's
+   ad-hoc signature.
 
-5. **Prepare the device and signing capabilities.** Connect by USB, unlock it,
-   trust the Mac and enable **Settings → Privacy & Security → Developer Mode**.
-   Run `xcrun devicectl list devices`. In your developer account, use an explicit
-   App ID matching `com.yourname.smash` with **Increased Memory Limit** and
-   **Extended Virtual Addressing** enabled. [INSTALL.md](docs/INSTALL.md) explains
-   profile setup and how to obtain the hardware UDID.
+   The `--allow-known-geometry-gap` flag explicitly accepts the one documented unsupported
+   geometry shader; other failed or missing shaders still stop packaging. Optional bounded
+   native capture is documented in [INPUTS.md](docs/INPUTS.md). The final line prints the
+   unsigned IPA/app path; it contains your game files and must stay private.
 
-6. **Sign and install.** Replace the team and device identifiers:
+5. **Install on your iPhone or iPad.**
 
-   ```sh
-   python tools/sign_install.py \
-     --app "$HOME/Games/Smash-build-01/SuperSmashBrosUltimate-unsigned.app" \
-     --team YOUR_TEAM_ID \
-     --device YOUR_DEVICE_ID \
-     --install
-   ```
+   ### Option A: Sideloadly, AltStore, SideStore, or LiveContainer
 
-   Xcode obtains a development profile. The helper validates both required
-   capabilities, signs a separate copy, checks its entitlements and installs it.
-   If automatic provisioning fails, use an exact-app profile with `--profile`;
-   see [signing help](docs/INSTALL.md). It does not delete or launch an existing app.
+   The unsigned `.ipa` is packaged with no `_CodeSignature` or `embedded.mobileprovision`,
+   Files app sharing enabled, and `com.apple.developer.kernel.increased-memory-limit`
+   embedded in the Mach-O binary's ad-hoc signature (plus `extended-virtual-addressing`
+   when built with `DM_EXTENDED_VA=1`):
 
-7. **Open and test the game.** Pair your controllers in Settings → Bluetooth.
+   - **[Sideloadly](https://sideloadly.io/)** *(strongly recommended over USB for Smash's ~18 GB IPA)*:
+     connect your iPhone/iPad by USB, drag `SuperSmashBrosUltimate-unsigned.ipa` into
+     Sideloadly, enter your Apple ID, and click **Start**.
+   - **[AltStore](https://altstore.io/) / [SideStore](https://sidestore.io/) / [LiveContainer](https://github.com/LiveContainer/LiveContainer)**:
+     supported with the unsigned `.ipa` (no JIT required); because the archive is ~18 GB,
+     ensure at least 40 GB free on the device and use USB if Wi-Fi transfer times out.
+
+   > **Account note:** Free Apple IDs fall back safely to local saves in `Documents/save`
+   > (CloudKit stays off and never crashes on boot). However, Smash's 98 dynamically loaded
+   > fighter modules and large arena heavily benefit from **Increased Memory Limit** and
+   > **Extended Virtual Addressing** — a **Paid Apple Developer account** is strongly
+   > recommended for stable matches.
+
+   ### Option B: Direct Xcode signing & USB install (`tools/sign_install.py`, fastest for ~18 GB)
+
+   1. Connect by USB, unlock the device, trust the Mac and enable
+      **Settings → Privacy & Security → Developer Mode**. Run `xcrun devicectl list devices`.
+   2. In your Apple Developer account, use an explicit App ID matching `com.yourname.smash`
+      with **Increased Memory Limit** and **Extended Virtual Addressing** enabled
+      ([INSTALL.md](docs/INSTALL.md)).
+   3. Sign and install (replace `YOUR_TEAM_ID` and `YOUR_DEVICE_ID`):
+
+      ```sh
+      python tools/sign_install.py \
+        --app "$HOME/Games/Smash-build-01/SuperSmashBrosUltimate-unsigned.app" \
+        --team YOUR_TEAM_ID \
+        --device YOUR_DEVICE_ID \
+        --install
+      ```
+
+   Xcode obtains a development profile, validates both capabilities, signs a separate APFS
+   copy, checks its entitlements, and installs it without deleting existing data. If automatic
+   provisioning fails, pass `--profile` ([signing help](docs/INSTALL.md)).
+
+6. **Open and test the game.** Pair your controllers in **Settings → Bluetooth**.
    Test picture, sound, movement and a local match before relying on this build.
    Save and back up progress before future updates. Reuse the same bundle ID
    and signing team. Optional cloud setup is in [ICLOUD.md](docs/ICLOUD.md).

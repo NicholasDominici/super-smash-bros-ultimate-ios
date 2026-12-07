@@ -30,7 +30,7 @@ static unsigned char *guest_image;static size_t guest_size;
 static void *fixture_start;static size_t fixture_size;
 static uint64_t deny_tail_at;
 extern void dm_gate(void),smash_gate_state_probe(void),smash_test_clobber(void);
-void unimpl_c(void){abort();}void dm_thread_returned(void){abort();}
+void unimpl_c(void){abort();}void dm_thread_returned(void){abort();}void dm_gate_nested(uint64_t sp){(void)sp;abort();}
 void smash_assert_gate_state(const uint64_t *regs){
     for(unsigned i=0;i<30;++i)if(i!=18){assert(regs[i]==1000+i);++checks;}
     const unsigned char *simd=(const unsigned char *)regs+256;
