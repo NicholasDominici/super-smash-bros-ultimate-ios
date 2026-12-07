@@ -58,78 +58,6 @@ These are implementation features, not a claim that every path has passed
 physical gameplay testing. [Controller details](docs/CONTROLLERS.md) and
 [iCloud setup](docs/ICLOUD.md) describe the boundaries.
 
-## Picture, saves and updates
-
-The default build preserves the game's **16:9 composition**. Use
-`--display-aspect 4:3` for iPad and narrow Duo scenes, including the paired live
-camera/HUD adapter. Keep the default 16:9 build for wide phone composition.
-It prepares private copies of the exact US-English resources and keeps the
-current rendering pixel budget. An installed M5 iPad Pro build renders full-screen
-4:3 menus and a Kirby/Donkey Kong match on Skyworld with normal proportions and
-an adjusted HUD. Other stages and modes still need layout checks. This option
-does not request full display-pixel rendering. See [NATIVE_ASPECT.md](docs/NATIVE_ASPECT.md).
-Stable 60/120 FPS on a particular device is not guaranteed.
-
-Local progress lives in the app's `Documents/save` folder, accessible through
-Files or Finder file sharing. Save in-game, fully close the app and back up that
-folder before an update. Keep the same bundle ID and signing team. Deleting the
-app removes its local container. The build tool does not install anything; the
-separate signing tool installs only when you pass `--install`.
-Also preserve `Documents/pso_user.tsv`, the learned pipeline recipe list used
-to prepare previously encountered shaders on later launches.
-
-Cloud sync is **off by default** and experimental for Smash. It captures completed
-save commits, publishes whole verified snapshots and imports only before game
-boot. Use one device at a time, wait for an acknowledged upload, then close it
-before switching. See [ICLOUD.md](docs/ICLOUD.md).
-
-## Development and reporting
-
-The player command is `tools/smash.py`; signing uses `tools/sign_install.py`.
-The source profile is `dm/games/01006A800016E000/`. Build output and a mutable
-profile are created in a new private directory outside the checkout. Advanced
-users can reuse their own verified extraction, rewritten modules and shader
-cache; see [INPUTS.md](docs/INPUTS.md).
-
-Run game-free source checks with:
-
-```sh
-python3 tools/check.py
-```
-
-Read [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md) and
-[VALIDATION.md](docs/VALIDATION.md) before changing the runtime. Existing Odyssey
-helpers and tests remain as inherited regression coverage; use `smash.py` for
-this game.
-
-[Report an issue](https://github.com/NicholasDominici/super-smash-bros-ultimate-ios/issues)
-with the source commit, game version, device/OS, controller model and the action
-that failed. Private receipts and diagnostics help with investigation. Remove
-account/device details before sharing excerpts. Never attach game files, saves,
-keys, provisioning material or a game-bearing app/IPA.
-
-## Credits and license
-
-- [seedds/nxnative](https://github.com/seedds/nxnative): native runtime, offline
-  rewriting, graphics translation and original build tools.
-- [ly05010419/MacNativeGames](https://github.com/ly05010419/MacNativeGames): work
-  used by nxnative; retained license and notices.
-- [Super Mario Odyssey iOS](https://github.com/NicholasDominici/super-mario-odyssey-ios):
-  the inherited controller, presentation, cloud and human-installation foundation.
-- [smash-arc](https://github.com/jam1garner/smash-arc) and
-  [ssbh_lib](https://github.com/ultimate-research/ssbh_lib): ARC format APIs and
-  primary SSBH format definitions used by the targeted extraction tools.
-- [KillzXGaming/EffectLibrary](https://github.com/KillzXGaming/EffectLibrary/tree/d5491138d645221ec92189eeff3ded8c43fd0a1a):
-  MIT-licensed EFFN/EFT2 format layouts used by the bounded effect-shader reader.
-- [Ryujinx and other dependencies](dm/third_party/README.md): shader translation,
-  codecs, headers and utilities under their own licenses.
-
-Port source is MIT; see [LICENSE](LICENSE) and [PROVENANCE.md](docs/PROVENANCE.md).
-This is an unofficial fan project. Nintendo's game, content and trademarks are
-not covered by the source license.
-
-Related ports: [Super Mario Odyssey](https://github.com/NicholasDominici/super-mario-odyssey-ios) · [Tears of the Kingdom](https://github.com/NicholasDominici/totk-ios) · [Ocarina of Time](https://github.com/NicholasDominici/oot-ios) · [nxnative](https://github.com/NicholasDominici/nxnative)
-
 ## Install it yourself
 
 No AI assistant is required. You need an **Apple Silicon Mac**, **Xcode 27 or
@@ -262,9 +190,81 @@ app staging and device installation.
    Save and back up progress before future updates. Reuse the same bundle ID
    and signing team. Optional cloud setup is in [ICLOUD.md](docs/ICLOUD.md).
 
-8. **Use an IPA when needed.** Omit `--app-only` in step 4 to produce a private
+7. **Updates and privacy.** Omit `--app-only` in step 4 to produce a private
    unsigned IPA, then pass it to the signer with `--ipa` instead of `--app`.
    Sending an IPA by AirDrop does not install it: a development-signed build runs
    only on devices in its provisioning profile. A friend can build independently
    with their own files/account, or you can register their device and sign with
    a suitable profile. Never publish the resulting game-bearing IPA.
+
+## Picture, saves and updates
+
+The default build preserves the game's **16:9 composition**. Use
+`--display-aspect 4:3` for iPad and narrow Duo scenes, including the paired live
+camera/HUD adapter. Keep the default 16:9 build for wide phone composition.
+It prepares private copies of the exact US-English resources and keeps the
+current rendering pixel budget. An installed M5 iPad Pro build renders full-screen
+4:3 menus and a Kirby/Donkey Kong match on Skyworld with normal proportions and
+an adjusted HUD. Other stages and modes still need layout checks. This option
+does not request full display-pixel rendering. See [NATIVE_ASPECT.md](docs/NATIVE_ASPECT.md).
+Stable 60/120 FPS on a particular device is not guaranteed.
+
+Local progress lives in the app's `Documents/save` folder, accessible through
+Files or Finder file sharing. Save in-game, fully close the app and back up that
+folder before an update. Keep the same bundle ID and signing team. Deleting the
+app removes its local container. The build tool does not install anything; the
+separate signing tool installs only when you pass `--install`.
+Also preserve `Documents/pso_user.tsv`, the learned pipeline recipe list used
+to prepare previously encountered shaders on later launches.
+
+Cloud sync is **off by default** and experimental for Smash. It captures completed
+save commits, publishes whole verified snapshots and imports only before game
+boot. Use one device at a time, wait for an acknowledged upload, then close it
+before switching. See [ICLOUD.md](docs/ICLOUD.md).
+
+## Development and reporting
+
+The player command is `tools/smash.py`; signing uses `tools/sign_install.py`.
+The source profile is `dm/games/01006A800016E000/`. Build output and a mutable
+profile are created in a new private directory outside the checkout. Advanced
+users can reuse their own verified extraction, rewritten modules and shader
+cache; see [INPUTS.md](docs/INPUTS.md).
+
+Run game-free source checks with:
+
+```sh
+python3 tools/check.py
+```
+
+Read [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md) and
+[VALIDATION.md](docs/VALIDATION.md) before changing the runtime. Existing Odyssey
+helpers and tests remain as inherited regression coverage; use `smash.py` for
+this game.
+
+[Report an issue](https://github.com/NicholasDominici/super-smash-bros-ultimate-ios/issues)
+with the source commit, game version, device/OS, controller model and the action
+that failed. Private receipts and diagnostics help with investigation. Remove
+account/device details before sharing excerpts. Never attach game files, saves,
+keys, provisioning material or a game-bearing app/IPA.
+
+## Credits and license
+
+- [seedds/nxnative](https://github.com/seedds/nxnative): native runtime, offline
+  rewriting, graphics translation and original build tools.
+- [ly05010419/MacNativeGames](https://github.com/ly05010419/MacNativeGames): work
+  used by nxnative; retained license and notices.
+- [Super Mario Odyssey iOS](https://github.com/NicholasDominici/super-mario-odyssey-ios):
+  the inherited controller, presentation, cloud and human-installation foundation.
+- [smash-arc](https://github.com/jam1garner/smash-arc) and
+  [ssbh_lib](https://github.com/ultimate-research/ssbh_lib): ARC format APIs and
+  primary SSBH format definitions used by the targeted extraction tools.
+- [KillzXGaming/EffectLibrary](https://github.com/KillzXGaming/EffectLibrary/tree/d5491138d645221ec92189eeff3ded8c43fd0a1a):
+  MIT-licensed EFFN/EFT2 format layouts used by the bounded effect-shader reader.
+- [Ryujinx and other dependencies](dm/third_party/README.md): shader translation,
+  codecs, headers and utilities under their own licenses.
+
+Port source is MIT; see [LICENSE](LICENSE) and [PROVENANCE.md](docs/PROVENANCE.md).
+This is an unofficial fan project. Nintendo's game, content and trademarks are
+not covered by the source license.
+
+Related ports: [Super Mario Odyssey](https://github.com/NicholasDominici/super-mario-odyssey-ios) · [Tears of the Kingdom](https://github.com/NicholasDominici/totk-ios) · [Ocarina of Time](https://github.com/NicholasDominici/oot-ios) · [nxnative](https://github.com/NicholasDominici/nxnative)
